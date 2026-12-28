@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node text="Network &amp; internet" bounds="[48,312][1032,432]" />
+  <node text="Airplane mode" bounds="[48,120][1032,240]" />
+  <node text="" bounds="[0,0][100,100]" />
+  <node text="Missing bounds" />
+</hierarchy>
