@@ -1,0 +1,166 @@
+"""The only place that talks to adb. Every command is a fixed, validated action."""
+
+import re
+import shlex
+import subprocess
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from testpilot_ai.android.screen import UIElement, find, find_one, parse_screen
+
+DEVICE_DUMP = "/sdcard/testpilot_dump.xml"
+_PACKAGE = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+", re.ASCII)
+
+
+class AdbError(RuntimeError):
+    """An adb command failed."""
+
+
+def run_adb(args: list[str]) -> str:
+    try:
+        result = subprocess.run(
+            ["adb", *args],
+            capture_output=True,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise AdbError(f"could not run adb {args}: {error}") from error
+    output = result.stdout + result.stderr
+    if result.returncode != 0:
+        raise AdbError(f"adb {args} failed: {output.strip()}")
+    return output
+
+
+def _check_package(package: str) -> str:
+    if not _PACKAGE.fullmatch(package):
+        raise ValueError(f"invalid package name: {package!r}")
+    return package
+
+
+class AndroidController:
+    def __init__(
+        self,
+        serial: str = "emulator-5554",
+        runner: Callable[[list[str]], str] = run_adb,
+    ) -> None:
+        self.serial = serial
+        self._runner = runner
+
+    def _adb(self, *args: str) -> str:
+        return self._runner(["-s", self.serial, *args])
+
+    # App lifecycle
+
+    def install(self, apk: Path) -> None:
+        if apk.suffix.lower() != ".apk" or not apk.is_file():
+            raise ValueError(f"not an APK file: {apk}")
+        output = self._adb("install", "-r", str(apk.resolve()))
+        if "Success" not in output:
+            raise AdbError(f"install failed: {output.strip()}")
+
+    def launch(self, package: str) -> None:
+        _check_package(package)
+        output = self._adb(
+            "shell",
+            "cmd",
+            "package",
+            "resolve-activity",
+            "--brief",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.LAUNCHER",
+            package,
+        )
+        lines = output.strip().splitlines()
+        component = lines[-1].strip() if lines else ""
+        if not component.startswith(f"{package}/"):
+            raise AdbError(f"no launcher activity for {package}: {output.strip()}")
+        output = self._adb("shell", "am", "start", "-W", "-n", shlex.quote(component))
+        if "Error" in output:
+            raise AdbError(f"launch failed: {output.strip()}")
+
+    def stop(self, package: str) -> None:
+        self._adb("shell", "am", "force-stop", _check_package(package))
+
+    def reset(self, package: str) -> None:
+        """Delete the app's data."""
+        output = self._adb("shell", "pm", "clear", _check_package(package))
+        if "Success" not in output:
+            raise AdbError(f"reset failed: {output.strip()}")
+
+    # Observation
+
+    def dump_screen(self, attempts: int = 3) -> list[UIElement]:
+        output = ""
+        for _ in range(attempts):
+            # Remove the old file so a failed dump can't return a stale screen.
+            self._adb("shell", "rm", "-f", DEVICE_DUMP)
+            output = self._adb("shell", "uiautomator", "dump", DEVICE_DUMP)
+            if "dumped to" in output:
+                return parse_screen(self._adb("exec-out", "cat", DEVICE_DUMP))
+            time.sleep(1)
+        raise AdbError(f"UI dump failed: {output.strip()}")
+
+    def wait_for(self, timeout: float = 10, **criteria: object) -> list[UIElement]:
+        """Dump until something matches. Return the whole screen."""
+        deadline = time.monotonic() + timeout
+        while True:
+            screen = self.dump_screen()
+            if find(screen, **criteria):
+                return screen
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"nothing matched {criteria} in {timeout}s")
+            time.sleep(0.5)
+
+    # Actions
+
+    def tap(self, **criteria: object) -> UIElement:
+        """Look at the screen again, then tap the single matching element."""
+        element = find_one(self.dump_screen(), **criteria)
+        left, top, right, bottom = element.bounds
+        if not element.enabled or right <= left or bottom <= top:
+            raise AdbError(f"element cannot be tapped: {element}")
+        x, y = element.center
+        self._adb("shell", "input", "tap", str(x), str(y))
+        return element
+
+    def type_text(self, text: str) -> None:
+        """Type into the focused field. Printable ASCII only."""
+        if not text or not all(" " <= char <= "~" for char in text):
+            raise ValueError("text must be non-empty printable ASCII")
+        if "%s" in text:
+            raise ValueError("adb reads '%s' as a space, so it cannot be typed")
+        # adb shell goes through the device's shell, so the text must be quoted.
+        self._adb("shell", "input", "text", shlex.quote(text.replace(" ", "%s")))
+
+    def scroll(self, direction: str = "down") -> None:
+        if direction not in ("down", "up"):
+            raise ValueError("direction must be 'down' or 'up'")
+        screen = self.dump_screen()
+        width = max(element.bounds[2] for element in screen)
+        height = max(element.bounds[3] for element in screen)
+        start, end = height * 7 // 10, height * 3 // 10
+        if direction == "up":
+            start, end = end, start
+        x = str(width // 2)
+        self._adb("shell", "input", "swipe", x, str(start), x, str(end), "300")
+
+    def back(self) -> None:
+        self._adb("shell", "input", "keyevent", "4")
+
+    # Crash detection (Java and native crashes, not freezes/ANRs)
+
+    def clear_crashes(self) -> None:
+        self._adb("logcat", "-b", "crash", "-c")
+
+    def crashed(self, package: str) -> bool:
+        name = re.escape(_check_package(package))
+        log = self._adb("logcat", "-b", "crash", "-d")
+        pattern = rf"Process: {name}(:\S+)?, PID|>>> {name}(:\S+)? <<<"
+        return re.search(pattern, log) is not None
