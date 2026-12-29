@@ -123,12 +123,32 @@ class AndroidController:
     def tap(self, **criteria: object) -> UIElement:
         """Look at the screen again, then tap the single matching element."""
         element = find_one(self.dump_screen(), **criteria)
+        self._tap_center(element)
+        return element
+
+    def tap_element(self, expected: UIElement) -> UIElement:
+        """Tap an element seen earlier, only if it is still there unchanged.
+
+        The dump position (index) is ignored because it shifts between dumps.
+        """
+        element = find_one(
+            self.dump_screen(),
+            text=expected.text,
+            resource_id=expected.resource_id,
+            class_name=expected.class_name,
+            package=expected.package,
+            content_desc=expected.content_desc,
+            bounds=expected.bounds,
+        )
+        self._tap_center(element)
+        return element
+
+    def _tap_center(self, element: UIElement) -> None:
         left, top, right, bottom = element.bounds
         if not element.enabled or right <= left or bottom <= top:
             raise AdbError(f"element cannot be tapped: {element}")
         x, y = element.center
         self._adb("shell", "input", "tap", str(x), str(y))
-        return element
 
     def type_text(self, text: str) -> None:
         """Type into the focused field. Printable ASCII only."""
