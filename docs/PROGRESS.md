@@ -6,7 +6,7 @@ Last updated: 29 December 2026
 TestPilot AI: an agent that tests Android apps from an APK and a plain-English goal.
 
 ## Current stage
-Stage 1 (Android automation foundation): DONE, verified by output. Commit of the last batch still to be confirmed.
+Stage 1 (Android automation foundation): DONE.
 Next: stage 2 (first complete local agent loop), in a new chat, not started.
 
 ## Verified by output
@@ -15,16 +15,15 @@ Stage 0:
 - Commit `b50888f` pushed to https://github.com/osamaAhmedOthman/testpilot-ai, fresh clone passed
 
 Stage 1:
-- `uv run pytest -q`: 37 passed
+- `uv run pytest -q`: 37 passed (before the old smoke test was removed)
 - `uv run ruff check .`: clean
 - `python -m testpilot_ai.android_check`: PASS for launch/dump/wait, scroll, tap, type, no crash (Settings)
 - `python -m testpilot_ai.apk_check` with Privacy Friendly Notes 2.2.2: PASS for install, reset, launch, no crash, forced crash detected
+- API tried by hand with uvicorn: POST returned 201, GET returned 200
 - Real fixtures: `settings_main.xml` (65 nodes, 49 without text), `settings_search.xml` (26 nodes, 1 EditText)
 
 ## Not verified
-- Commit and push of the stage 1 work
-- Removal of `tap_check.py`
-- API tried by hand with uvicorn (covered by tests only)
+- Reported as okay, output not shown: removal of `tap_check.py` and `test_smoke.py`, the run after removal (expected 35 passed), commit and push
 - Fresh clone of the stage 1 code (`uv sync --locked`, pytest, ruff)
 
 ## Known limits
@@ -50,7 +49,7 @@ Stage 1:
 - `src\testpilot_ai\api\app.py`: `POST /tests`, `GET /tests/{id}`
 - `src\testpilot_ai\android_check.py`, `apk_check.py`: live checks
 - `scripts\capture_fixture.py`: save the current screen as a test fixture
-- `tests\test_screen.py`, `test_controller.py`, `test_api.py`, `test_smoke.py`, `fixtures\`
+- `tests\test_screen.py`, `test_controller.py`, `test_api.py`, `fixtures\`
 - `docs\PROJECT_GUIDE.md`, `docs\PROGRESS.md`, `.github\copilot-instructions.md`
 - Dependencies: fastapi 0.170.1, uvicorn 0.58.0; dev: pytest 9.2.0, ruff 0.17.8, httpx2 2.18.4
 
