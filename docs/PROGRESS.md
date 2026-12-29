@@ -6,66 +6,72 @@ Last updated: 29 December 2026
 TestPilot AI: an agent that tests Android apps from an APK and a plain-English goal.
 
 ## Current stage
-Stage 0 (environment check): DONE.
-Next: stage 1 (Android automation foundation), not started.
+Stage 1 (Android automation foundation): DONE, verified by output. Commit of the last batch still to be confirmed.
+Next: stage 2 (first complete local agent loop), in a new chat, not started.
 
 ## Verified by output
-- `emulator -accel-check`: WHPX (10.0.26300) installed and usable
-- `emulator -list-avds`: `testpilot`, `Medium_Phone_API_37.0`
-- `adb devices`: `emulator-5554   device`
-- `testpilot` AVD: API 35, google_apis, x86_64, `PlayStore.enabled=false`
-- uv 0.13.10, git 2.51.1.windows.1, Python 3.13.7
-- `python -m testpilot_ai.tap_check`: PASS (tapped (407, 859), 'Airplane mode' appeared)
-- Same with `--no-tap`: FAIL as intended
-- Commit `b50888f` pushed to https://github.com/osamaAhmedOthman/testpilot-ai
-- Fresh clone at `b50888f`: `uv sync --locked` ok, 2 tests passed, ruff clean
+Stage 0:
+- WHPX usable, AVD `testpilot` (API 35, google_apis, x86_64, no Play Store), `adb devices` shows `emulator-5554`
+- Commit `b50888f` pushed to https://github.com/osamaAhmedOthman/testpilot-ai, fresh clone passed
 
-## Reported, not shown by output
-- `UV_PYTHON_INSTALL_DIR` set to `D:\apps\caches\uv_python` (command ran, not read back)
+Stage 1:
+- `uv run pytest -q`: 37 passed
+- `uv run ruff check .`: clean
+- `python -m testpilot_ai.android_check`: PASS for launch/dump/wait, scroll, tap, type, no crash (Settings)
+- `python -m testpilot_ai.apk_check` with Privacy Friendly Notes 2.2.2: PASS for install, reset, launch, no crash, forced crash detected
+- Real fixtures: `settings_main.xml` (65 nodes, 49 without text), `settings_search.xml` (26 nodes, 1 EditText)
 
-## Not done
-- Nothing for stage 1: no FastAPI, controller or real screen parser
+## Not verified
+- Commit and push of the stage 1 work
+- Removal of `tap_check.py`
+- API tried by hand with uvicorn (covered by tests only)
+- Fresh clone of the stage 1 code (`uv sync --locked`, pytest, ruff)
+
+## Known limits
+- Typing is printable ASCII only (no Arabic)
+- Crash detection does not catch freezes (ANR); only a forced Java crash was tested live, not a native one
+- `reset` only checks that `pm clear` reports success
+- `back()` is called in the live check but its effect is not checked
+- API only records requests: in memory, lost on restart, no authentication, keep on 127.0.0.1
+- A dialog from another package (for example a permission request) can cover the app under test
 
 ## Machine and paths
 - Windows 11 Pro 26H2, 16 GB RAM, i7-9850H, PowerShell 5.1
 - Project: `D:\my_projects\testpilot-ai`
 - Android Studio `D:\Android\Studio`, SDK `D:\Android\Sdk`, AVDs `D:\Android\.android\avd`
 - uv cache: `D:\apps\caches\uv_cache`
-- Python: `D:\apps\python\python_setup\python.exe`
+- Python 3.13.7: `D:\apps\python\python_setup\python.exe`
 - Start emulator: `D:\Android\Sdk\emulator\emulator.exe -avd testpilot`
-- An older uv-managed Python 3.12.16 is on C: (kept; other projects may use it)
+- Test APK: `C:\Users\win  11\Downloads\org.secuso.privacyfriendlynotes_105.apk` (package `org.secuso.privacyfriendlynotes`)
 
 ## Project layout
-- `src\testpilot_ai\tap_check.py` (stage 0 script, also holds `parse_screen_xml`)
-- `src\testpilot_ai\android\` and `api\` (only `__init__.py`)
-- `tests\test_smoke.py`, `tests\fixtures\settings.xml` (307-byte small sample)
+- `src\testpilot_ai\android\screen.py`: XML to list of `UIElement`; `find`, `find_one`
+- `src\testpilot_ai\android\controller.py`: fixed adb actions (install, launch, stop, reset, dump, wait, tap, type, scroll, back, crash detection)
+- `src\testpilot_ai\api\app.py`: `POST /tests`, `GET /tests/{id}`
+- `src\testpilot_ai\android_check.py`, `apk_check.py`: live checks
+- `scripts\capture_fixture.py`: save the current screen as a test fixture
+- `tests\test_screen.py`, `test_controller.py`, `test_api.py`, `test_smoke.py`, `fixtures\`
 - `docs\PROJECT_GUIDE.md`, `docs\PROGRESS.md`, `.github\copilot-instructions.md`
-- Dev dependencies: pytest 9.2.0, ruff 0.17.8; `uv.lock` present
+- Dependencies: fastapi 0.170.1, uvicorn 0.58.0; dev: pytest 9.2.0, ruff 0.17.8, httpx2 2.18.4
 
 ## Decisions
 - Studio, SDK, AVD and uv folders on D: because C: is small
 - Google APIs image, not Google Play (Play images do not allow `adb root`)
-- FastAPI thin skeleton from stage 1; job management later
+- `find_one` refuses to guess: zero or several matches is an error
+- `tap` dumps the screen again before tapping, to avoid stale positions
+- Forcing a crash is a test-only command, not a controller action
 - Local emulator controlled by adb; one LangGraph agent
 - Schemas are not final
 - Model provider not chosen (Gemini or Groq)
 
-## Known weaknesses to fix in stage 1
-- `parse_screen_xml` returns `{text: bounds}`: duplicate texts overwrite each other and
-  elements without text (icon buttons, input fields) are lost. Return a list of elements.
-- It returns `{}` on bad XML, which hides the error.
-- adb, parsing and the check are all in `tap_check.py`: split into `android\`.
-- `adb shell` passes arguments through a shell on the device: typed text needs strict escaping.
+## Next step (stage 2)
+1. Choose the model provider: check current free-tier limits and structured output support.
+2. Define a small fixed action set the model can choose from, validated with Pydantic.
+3. Pick one simple goal in the Notes app and a code check that decides PASS or FAIL without the model.
 
-## Open problems
-- Internet and power cut once during an earlier image download: state download sizes first
-- `Medium_Phone_API_37.0` is unused; deleting it was suggested, not confirmed
-
-## Next step
-Save a real UI dump from the emulator into `tests\fixtures\`, then write the screen parser
-against it in `src\testpilot_ai\android\`, with tests.
+Stage 2 is done when that goal runs end to end locally.
 
 ## Working preferences
-- One step at a time: why in one or two lines, exact commands, how to check, then wait for output
-- Files: full content, exact path, new or replaces which file
-- `/caveman` style used during setup
+- Several related steps per message are fine, to move faster
+- Whole files for download, with exact path, new or replaces, and what the file does in the project
+- Exact commands, how to check, then wait for output

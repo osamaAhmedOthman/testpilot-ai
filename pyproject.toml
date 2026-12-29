@@ -7,7 +7,10 @@ authors = [
     { name = "osamaAhmedOthman", email = "osmanosamaahmed@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "fastapi>=0.170.1",
+    "uvicorn>=0.58.0",
+]
 
 [project.scripts]
 testpilot-ai = "testpilot_ai:main"
@@ -18,6 +21,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.4",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
