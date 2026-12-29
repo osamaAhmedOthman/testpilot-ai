@@ -104,6 +104,9 @@ class FakeApp:
             self.page = "list"
         elif "clear" in command:
             return "Success"
+        elif "pull" in command:
+            Path(command[-1]).write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            return "1 file pulled"
         return ""
 
 
@@ -156,6 +159,9 @@ def test_saved_note_passes(tmp_path):
         "completion": 0,
         "total": 0,
     }
+    screenshot = Path(log[-1]["screenshot_path"])
+    assert screenshot == tmp_path / "run.png"
+    assert screenshot.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 @pytest.mark.parametrize(

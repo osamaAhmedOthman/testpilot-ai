@@ -29,6 +29,8 @@ The API persists jobs in `artifacts/testpilot.sqlite3`. `POST /tests` queues a j
 
 The dashboard highlights the latest run and keeps older results under Earlier runs; history is preserved. Recognized first-run tutorials with visible Skip/Next controls are skipped before the model starts. A PASS requires the expected exact text or content description to be visible outside an `EditText` on the target app screen; this is explicit screen evidence, not proof of arbitrary task semantics. The controller can recover a fresh hierarchy when the UIAutomator CLI reports `could not get idle state`. The command-line runner still defaults to the Notes-specific check. Use a trusted APK and dedicated test emulator; the API has no authentication, so keep it bound to `127.0.0.1`.
 
+Each agent run saves a final screenshot PNG beside its JSONL log under `artifacts/runs/`. Stage 5's fixed Notes/Shopping List baseline is available through `scripts/benchmark_generic.py`; it records one CSV row per run and supports `--resume`.
+
 ## Check
 
     uv sync

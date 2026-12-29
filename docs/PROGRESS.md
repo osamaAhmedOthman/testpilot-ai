@@ -9,7 +9,7 @@ TestPilot AI: an agent that tests Android apps from an APK and a plain-English g
 Stage 2 (first complete local agent loop): DONE.
 Stage 3 (verification, recovery, evaluation): DONE.
 Stage 4 (API, job management, dashboard, generic APK support): DONE; verified with Privacy Friendly Shopping List through the live API and emulator.
-Stage 5 (observation robustness): Pre-baseline verifier audit underway; scenario set and acceptance criteria are not frozen yet.
+Stage 5 (observation robustness): verifier audit and screenshot capture are complete; the 12-run baseline matrix is frozen and ready to run.
 
 ## Verified by output
 Stage 0:
@@ -59,7 +59,15 @@ Stage 5 pre-baseline verifier audit:
 - App data is cleared with `device.reset(package)` before launch; a regression test verifies reset precedes launch, so API jobs do not inherit prior app data through this path.
 - Confirmed the API previously defaulted all inferred text to “present,” including destructive goals. It now infers absence only from explicit absence language and rejects ambiguous delete/remove goals; direct API callers can set `expect_text_present` explicitly. Dashboard guidance was updated.
 - Latest validation: `uv run pytest -q` passed (104 tests) and `uv run ruff check .` passed.
-- The proposed 8-scenario × 3-run baseline and Stage 5 acceptance thresholds are not frozen; do not start that baseline until they are agreed.
+
+Stage 5 screenshot evidence and baseline:
+- Every agent run now attempts to save a fresh final PNG beside its JSONL log. The final log entry records its path; if capture fails, a would-be PASS/FAIL is changed to INCONCLUSIVE.
+- A live emulator smoke check captured a 61,570-byte PNG with a valid signature. This checked capture and transfer; it was not a task-run screenshot.
+- Frozen baseline: four scenarios, three repeats each (12 runs), all with Groq `openai/gpt-oss-20b`. Notes and Shopping List each have a create-and-save scenario expected PASS and a no-op control expected FAIL while requiring that run's unique target text to be present. A PASS on either no-op control is counted as a false PASS.
+- `scripts/benchmark_generic.py` checks the APK package names, records APK SHA-256 hashes, and writes per-run JSONL, final PNG, and resumable CSV metrics. Resume rejects changes to provider/model, APK, package, or expected outcome.
+- The first live baseline attempt was halted after its first Notes create/save case. Groq returned HTTP 429 (100/100 daily requests used); that case ended INCONCLUSIVE after 11 steps and 167.239 seconds (7,079 tokens), with a final PNG saved. This is an environment/provider-limit observation, not a task baseline result. The next case had started but was stopped before it produced a result.
+- The runner now stops on HTTP 429 and `--resume` will rerun a quota-limited row instead of counting it as a completed scenario. Use a fresh output directory for a clean baseline attempt, or resume after the provider quota resets.
+- Latest validation after screenshot capture and baseline-runner changes: `uv run pytest -q` passed (106 tests), `uv run ruff check .` passed, and Pylance reported no syntax errors in the new runner.
 
 ## Not verified
 - The saved note was not checked by eye or with a saved list screen
@@ -136,7 +144,7 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Schemas are not final
 
 ## Immediate next step (Stage 5)
-Stage 4 generic APK support is complete for the tested Shopping List scenarios. The pre-baseline verifier audit fixed the confirmed draft-text and ambiguous-delete issues; app-data reset was verified. Agree and freeze the scenario matrix, provider/model, run count, zero-false-PASS criterion, regression threshold, and screenshot requirement before starting the baseline. Then use measured failures to prioritize observation robustness. A PASS still requires fresh, observable evidence.
+After Groq's daily request quota resets, rerun the frozen 12-run baseline with `scripts/benchmark_generic.py --live`, using the two known APKs and the same Groq model. Use a fresh output directory to exclude the halted attempt. Review the CSV, JSONL logs, and final PNGs; report PASS, FAIL, INCONCLUSIVE, false PASS, false FAIL, steps, time, and token totals. Then use the recorded failure types to choose the next robustness change. A PASS still requires fresh, observable evidence.
 
 ## Working preferences
 - Several related steps per message are fine

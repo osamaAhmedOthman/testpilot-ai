@@ -155,22 +155,40 @@ def run(
         except (AdbError, ModelError, TargetError, TimeoutError) as error:
             verdict, reason = "INCONCLUSIVE", str(error)
             category = category_for_error(error)
+        screenshot_path = None
+        screenshot_error = None
+        try:
+            screenshot_path = str(
+                device.capture_screenshot(log_path.with_suffix(".png"))
+            )
+        except (AdbError, OSError) as error:
+            screenshot_error = str(error)
+            if verdict == "INCONCLUSIVE":
+                reason = f"{reason}; final screenshot unavailable: {error}"
+            else:
+                verdict, reason, category = (
+                    "INCONCLUSIVE",
+                    f"could not save final screenshot: {error}",
+                    "environment",
+                )
         elapsed_seconds = round(time.perf_counter() - started, 3)
         usage = getattr(model, "usage", {})
-        log(
-            {
-                "verdict": verdict,
-                "reason": reason,
-                "category": category,
-                "steps": step_count,
-                "elapsed_seconds": elapsed_seconds,
-                "tokens": {
-                    "prompt": int(usage.get("prompt_tokens", 0) or 0),
-                    "completion": int(usage.get("completion_tokens", 0) or 0),
-                    "total": int(usage.get("total_tokens", 0) or 0),
-                },
-            }
-        )
+        final_entry = {
+            "verdict": verdict,
+            "reason": reason,
+            "category": category,
+            "steps": step_count,
+            "elapsed_seconds": elapsed_seconds,
+            "tokens": {
+                "prompt": int(usage.get("prompt_tokens", 0) or 0),
+                "completion": int(usage.get("completion_tokens", 0) or 0),
+                "total": int(usage.get("total_tokens", 0) or 0),
+            },
+            "screenshot_path": screenshot_path,
+        }
+        if screenshot_error is not None:
+            final_entry["screenshot_error"] = screenshot_error
+        log(final_entry)
     return verdict, reason
 
 

@@ -8,7 +8,7 @@ Project Guide, Architecture Decisions & Claude Handoff
 
 This document captures the project idea, current decisions, recommended improvements, development workflow, quality goals, risks, and immediate next steps. It is intended both as a personal reference and as a handoff document for an AI coding assistant such as Claude. It can also serve as the basis for public GitHub documentation.
 
-Status: Stages 0–4 are complete for the verified workflows. Stage 5 has started with a pre-baseline verifier audit: editable-field evidence and ambiguous delete intent were fixed, and app-data reset was confirmed. The proposed scenario baseline still needs agreement.
+Status: Stages 0–4 are complete for the verified workflows. Stage 5's verifier audit and final-screenshot capture are implemented. The initial baseline is frozen at four scenarios × three repeats on Notes and Shopping List; its live run is pending.
 
 # 1. Project overview
 
@@ -107,9 +107,9 @@ The agent loop is Observe → Decide → Validate → Act → Observe → Verify
 
 ## Immediate next step
 
-Stage 4 is verified beyond Notes with Privacy Friendly Shopping List. The positive `Pilot7731` API run passed and the text was confirmed on the emulator; a negative run ended in FAIL because the list was not created. The UIAutomator idle-timeout fallback returned a fresh screen hierarchy on the emulator.
+Run `scripts/benchmark_generic.py` with the Notes and Shopping List APKs and `--live`. The frozen matrix uses Groq `openai/gpt-oss-20b`: each APK has a create-and-save scenario expected PASS and a no-op control expected FAIL while requiring the unique target text to be present. Any PASS on a no-op control is a false PASS. Run each scenario three times, keep all final PNGs and JSONL logs, and review the CSV before selecting the next robustness fix.
 
-Before the Stage 5 baseline, agree the scenario matrix, provider/model, repetitions, zero-false-PASS requirement, regression threshold, and screenshot requirement. The verifier now excludes text inside `EditText` fields, and ambiguous delete/remove goals require an explicit absence condition. App data is reset before each run. Exact visible-text checks still do not prove arbitrary task semantics.
+The runner validates APK package names and hashes and can resume only when the provider/model, APKs, and expected outcomes still match. Each run resets app data and records its final screenshot beside the log; missing screenshot evidence prevents a PASS/FAIL result. These scenarios measure exact visible-text evidence, not arbitrary task semantics. The verifier excludes editable-field text, and ambiguous delete/remove goals require an explicit absence condition.
 
 # 6. Agent behavior: planning, verification, and recovery
 

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 import testpilot_ai.android.controller as controller_module
@@ -86,6 +88,48 @@ def test_failed_dump_raises(monkeypatch):
     with pytest.raises(AdbError):
         device.dump_screen(attempts=1)
     assert not any("cat" in call for call in adb.calls)
+
+
+def test_capture_screenshot_replaces_stale_file_with_png(tmp_path):
+    screenshot = tmp_path / "final.png"
+    screenshot.write_bytes(b"stale")
+    png = b"\x89PNG\r\n\x1a\nfresh"
+    calls = []
+
+    def runner(args):
+        command = args[2:]
+        calls.append(command)
+        if command[0] == "pull":
+            Path(command[-1]).write_bytes(png)
+            return "1 file pulled"
+        return ""
+
+    device = AndroidController(runner=runner)
+
+    assert device.capture_screenshot(screenshot) == screenshot.resolve()
+    assert screenshot.read_bytes() == png
+    assert calls == [
+        ["shell", "rm", "-f", controller_module.DEVICE_SCREENSHOT],
+        [
+            "shell",
+            "screencap",
+            "-p",
+            controller_module.DEVICE_SCREENSHOT,
+        ],
+        ["pull", controller_module.DEVICE_SCREENSHOT, str(screenshot.resolve())],
+    ]
+
+
+def test_capture_screenshot_rejects_non_png_data(tmp_path):
+    def runner(args):
+        command = args[2:]
+        if command[0] == "pull":
+            Path(command[-1]).write_bytes(b"not a PNG")
+        return ""
+
+    device = AndroidController(runner=runner)
+    with pytest.raises(AdbError, match="invalid PNG"):
+        device.capture_screenshot(tmp_path / "final.png")
 
 
 def test_idle_state_failure_uses_fresh_instrumented_dump(monkeypatch):

@@ -12,7 +12,9 @@ from testpilot_ai.android.screen import UIElement, find, find_one, parse_screen
 from .uiautomator_dump import UiAutomatorDumpError, dump_without_idle_wait
 
 DEVICE_DUMP = "/sdcard/testpilot_dump.xml"
+DEVICE_SCREENSHOT = "/sdcard/testpilot_final.png"
 _PACKAGE = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+", re.ASCII)
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 class AdbError(RuntimeError):
@@ -119,6 +121,29 @@ class AndroidController:
                     ) from error
             time.sleep(1)
         raise AdbError(f"UI dump failed: {output.strip()}")
+
+    def capture_screenshot(self, path: Path) -> Path:
+        """Pull a fresh PNG of the current emulator screen to the host."""
+        if path.suffix.lower() != ".png":
+            raise ValueError("screenshot path must end in .png")
+        destination = path.resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists():
+            destination.unlink()
+        self._adb("shell", "rm", "-f", DEVICE_SCREENSHOT)
+        self._adb("shell", "screencap", "-p", DEVICE_SCREENSHOT)
+        self._adb("pull", DEVICE_SCREENSHOT, str(destination))
+        try:
+            screenshot = destination.read_bytes()
+        except OSError as error:
+            raise AdbError(
+                f"could not read captured screenshot {destination}: {error}"
+            ) from error
+        if not screenshot.startswith(_PNG_SIGNATURE):
+            raise AdbError(
+                f"ADB returned invalid PNG screenshot data for {destination}"
+            )
+        return destination
 
     def wait_for(self, timeout: float = 10, **criteria: object) -> list[UIElement]:
         """Dump until something matches. Return the whole screen."""
