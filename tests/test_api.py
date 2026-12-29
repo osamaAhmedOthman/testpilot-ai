@@ -114,6 +114,7 @@ def test_dashboard_is_served(client):
     assert "TestPilot AI" in response.text
     assert 'name="apk_path"' in response.text
     assert 'name="goal"' in response.text
+    assert "expected text should be absent" in response.text
     assert 'name="package_name"' not in response.text
     assert 'name="expected_text"' not in response.text
     assert "Latest run" in response.text
@@ -164,6 +165,49 @@ def test_minimal_request_requires_exact_verifiable_text(client, apk):
 
     assert response.status_code == 422
     assert "exact text" in response.json()["detail"]
+
+
+def test_destructive_goal_requires_explicit_absence_condition(
+    client, apk, monkeypatch
+):
+    monkeypatch.setattr(
+        "testpilot_ai.api.app.package_name_from_apk",
+        lambda _path: "com.example.shopping",
+    )
+    response = client.post(
+        "/tests",
+        json={
+            "apk_path": apk,
+            "goal": "Delete the shopping list named Pilot7731.",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "absent" in response.json()["detail"]
+
+
+def test_minimal_delete_goal_infers_absence_from_explicit_condition(
+    client, apk, monkeypatch
+):
+    monkeypatch.setattr(
+        "testpilot_ai.api.app.package_name_from_apk",
+        lambda _path: "com.example.shopping",
+    )
+    response = client.post(
+        "/tests",
+        json={
+            "apk_path": apk,
+            "goal": (
+                "Delete the shopping list named Pilot7731 and confirm "
+                "Pilot7731 is absent."
+            ),
+        },
+    )
+
+    assert response.status_code == 202
+    finished = wait_for_status(client, response.json()["id"], "passed")
+    assert finished["expected_text"] == "Pilot7731"
+    assert finished["expect_text_present"] is False
 
 
 def test_worker_resumes_persisted_queued_jobs(tmp_path):

@@ -8,7 +8,7 @@ Project Guide, Architecture Decisions & Claude Handoff
 
 This document captures the project idea, current decisions, recommended improvements, development workflow, quality goals, risks, and immediate next steps. It is intended both as a personal reference and as a handoff document for an AI coding assistant such as Claude. It can also serve as the basis for public GitHub documentation.
 
-Status: Stages 0–4 are complete for the verified workflows. The live Shopping List positive API run passed with `Pilot7731` visible on the emulator, and its negative run failed because the expected text was absent. Stage 5 observation robustness is next.
+Status: Stages 0–4 are complete for the verified workflows. Stage 5 has started with a pre-baseline verifier audit: editable-field evidence and ambiguous delete intent were fixed, and app-data reset was confirmed. The proposed scenario baseline still needs agreement.
 
 # 1. Project overview
 
@@ -107,7 +107,9 @@ The agent loop is Observe → Decide → Validate → Act → Observe → Verify
 
 ## Immediate next step
 
-Stage 4 is now verified beyond Notes with Privacy Friendly Shopping List. The positive `Pilot7731` API run passed and the text was confirmed on the emulator; a negative run on the same APK ended in FAIL because the list was not created. The dashboard infers the APK package and expected text from the path and goal, while direct API requests can specify the expected text explicitly. The UIAutomator idle-timeout fallback also returned a fresh screen hierarchy on the emulator. Stage 5 can begin; prioritize its observation improvements using the recorded failures, and remember that exact visible-text checks do not prove arbitrary task semantics.
+Stage 4 is verified beyond Notes with Privacy Friendly Shopping List. The positive `Pilot7731` API run passed and the text was confirmed on the emulator; a negative run ended in FAIL because the list was not created. The UIAutomator idle-timeout fallback returned a fresh screen hierarchy on the emulator.
+
+Before the Stage 5 baseline, agree the scenario matrix, provider/model, repetitions, zero-false-PASS requirement, regression threshold, and screenshot requirement. The verifier now excludes text inside `EditText` fields, and ambiguous delete/remove goals require an explicit absence condition. App data is reset before each run. Exact visible-text checks still do not prove arbitrary task semantics.
 
 # 6. Agent behavior: planning, verification, and recovery
 

@@ -55,7 +55,7 @@ DASHBOARD_HTML = """
     </label>
     <label>What should the agent do?
       <textarea name="goal" required maxlength="1000" placeholder="Create a shopping list named Pilot7731 and return to the list overview."></textarea>
-      <span class="hint">For a verifiable result, include the exact visible name or text in your goal, such as “named Pilot7731”.</span>
+      <span class="hint">Include the exact visible text. For delete/remove goals, say explicitly that the expected text should be absent.</span>
     </label>
     <button type="submit">Run test</button>
     <p class="message" id="message" role="status" aria-live="polite"></p>

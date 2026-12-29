@@ -39,9 +39,11 @@ class FakeApp:
         self.generic_text = generic_text
         self.page, self.draft, self.saved = "list", "", []
         self.taps = 0
+        self.commands = []
 
     def __call__(self, args):
         command = args[2:]
+        self.commands.append(command)
         if "uiautomator" in command:
             return "UI hierchary dumped to: x"
         if "cat" in command:
@@ -263,6 +265,18 @@ def test_saved_notes_fixture_is_real_list_with_title():
 
 def test_done_without_doing_anything_fails(tmp_path):
     assert go(tmp_path)[0] == "FAIL"
+
+
+def test_run_clears_app_data_before_launch(tmp_path):
+    _, _, app, _ = go(tmp_path, {"action": "done"})
+
+    cleared = app.commands.index(["shell", "pm", "clear", PACKAGE])
+    launched = next(
+        index
+        for index, command in enumerate(app.commands)
+        if command[:3] == ["shell", "cmd", "package"]
+    )
+    assert cleared < launched
 
 
 def test_typed_but_not_saved_fails(tmp_path):

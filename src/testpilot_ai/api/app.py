@@ -21,6 +21,15 @@ _NAMED_TEXT = re.compile(
     r'''\b(?:named|called|titled)\s+(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9][A-Za-z0-9_-]*))''',
     re.IGNORECASE,
 )
+_ABSENT_CONDITION = re.compile(
+    r"\b(?:absent|not\s+(?:present|visible)|no\s+longer\s+"
+    r"(?:present|visible|there)|gone)\b",
+    re.IGNORECASE,
+)
+_DESTRUCTIVE_GOAL = re.compile(
+    r"\b(?:delete|remove|erase|discard)\b",
+    re.IGNORECASE,
+)
 
 
 def infer_expected_text(goal: str) -> str | None:
@@ -31,6 +40,15 @@ def infer_expected_text(goal: str) -> str | None:
     return next(value for value in match.groups() if value is not None)
 
 
+def infer_expect_text_present(goal: str) -> bool | None:
+    """Infer absence only from explicit evidence language; reject ambiguous deletion."""
+    if _ABSENT_CONDITION.search(goal):
+        return False
+    if _DESTRUCTIVE_GOAL.search(goal):
+        return None
+    return True
+
+
 class TestRequest(BaseModel):
     __test__ = False
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -39,7 +57,7 @@ class TestRequest(BaseModel):
     package_name: str | None = None
     goal: str = Field(min_length=1, max_length=1000)
     expected_text: str | None = Field(default=None, min_length=1, max_length=300)
-    expect_text_present: bool = True
+    expect_text_present: bool | None = None
     provider: Provider = "groq"
 
     @field_validator("apk_path")
@@ -95,6 +113,17 @@ def create_app(
                     "for example: create a list named Pilot7731"
                 ),
             )
+        expect_text_present = request.expect_text_present
+        if expect_text_present is None:
+            expect_text_present = infer_expect_text_present(request.goal)
+        if expect_text_present is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "For delete/remove goals, state that the expected text "
+                    "should be absent, or set expect_text_present explicitly."
+                ),
+            )
         if len(expected_text) > 300:
             raise HTTPException(
                 status_code=422,
@@ -111,7 +140,7 @@ def create_app(
             package_name=package_name,
             goal=request.goal,
             expected_text=expected_text,
-            expect_text_present=request.expect_text_present,
+            expect_text_present=expect_text_present,
             provider=request.provider,
         )
         worker.enqueue(record.id)

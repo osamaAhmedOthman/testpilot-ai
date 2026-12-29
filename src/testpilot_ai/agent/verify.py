@@ -63,7 +63,7 @@ def check_text_evidence(
     expected_text: str,
     expect_present: bool = True,
 ) -> tuple[Verdict, str, FailureCategory]:
-    """Verify user-specified exact text on the relaunched app screen."""
+    """Verify exact text outside editable fields on the relaunched app screen."""
     if device.crashed(package):
         return "FAIL", "the app crashed", "app"
     device.stop(package)
@@ -75,9 +75,11 @@ def check_text_evidence(
     app = [element for element in screen if element.package == package]
     if not app:
         return "INCONCLUSIVE", "no target-app UI was observed", "inconclusive"
+    # A draft in an input field does not prove that the app saved it.
     visible_text = {
         value
         for element in app
+        if not element.class_name.endswith("EditText")
         for value in (element.text, element.content_desc)
         if value
     }

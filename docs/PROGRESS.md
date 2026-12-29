@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 29 December 2026
+Last updated: 30 December 2026
 
 ## Goal
 TestPilot AI: an agent that tests Android apps from an APK and a plain-English goal.
@@ -9,6 +9,7 @@ TestPilot AI: an agent that tests Android apps from an APK and a plain-English g
 Stage 2 (first complete local agent loop): DONE.
 Stage 3 (verification, recovery, evaluation): DONE.
 Stage 4 (API, job management, dashboard, generic APK support): DONE; verified with Privacy Friendly Shopping List through the live API and emulator.
+Stage 5 (observation robustness): Pre-baseline verifier audit underway; scenario set and acceptance criteria are not frozen yet.
 
 ## Verified by output
 Stage 0:
@@ -52,6 +53,14 @@ Generic APK support (current work):
 - Negative live API run (`70814ebd-0d53-462b-bd8e-5e4c27cb27dc`): FAIL as expected; the agent did not create the list, and fresh emulator observation showed only `You don't have any shopping lists` and `Shopping List` (5 steps, 83.760s, 1,387 tokens).
 - Latest validation: `uv run pytest -q` passed (98 tests) and `uv run ruff check .` passed.
 
+Stage 5 pre-baseline verifier audit:
+- Confirmed a real gap: generic verification counted text inside an `EditText` as evidence. It now excludes editable fields; focused tests cover editable and read-only text.
+- Live unsaved-draft run (`480d4e01-bceb-4367-8e99-eb0408efb1b6`): the model typed `Pilot7731`, did not press OKAY, and finished on the form. The job ended FAIL because the text was absent from saved/read-only evidence; the emulator list overview remained empty (4 steps, 81.936s, 2,793 tokens). The first attempt (`7e60f7ec-f6d6-4906-a83f-6654bbb3a403`) was INCONCLUSIVE before any steps because the emulator was disconnected.
+- App data is cleared with `device.reset(package)` before launch; a regression test verifies reset precedes launch, so API jobs do not inherit prior app data through this path.
+- Confirmed the API previously defaulted all inferred text to “present,” including destructive goals. It now infers absence only from explicit absence language and rejects ambiguous delete/remove goals; direct API callers can set `expect_text_present` explicitly. Dashboard guidance was updated.
+- Latest validation: `uv run pytest -q` passed (104 tests) and `uv run ruff check .` passed.
+- The proposed 8-scenario × 3-run baseline and Stage 5 acceptance thresholds are not frozen; do not start that baseline until they are agreed.
+
 ## Not verified
 - The saved note was not checked by eye or with a saved list screen
 - `tests\fixtures\notes_list_after_pass.xml` in commit `1fd21ea` is really the welcome screen: delete it
@@ -77,11 +86,11 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Crash detection does not catch freezes (ANR)
 - Loop detection stops repeated screen/action pairs; still bounded by the 12-step limit
 - The CLI PASS check confirms the Notes list and expected title. API jobs require exact visible-text/content-description evidence (inferred from the goal in the dashboard); this does not prove arbitrary task semantics.
+- Generic API evidence ignores text in `EditText` fields, but exact text elsewhere still does not prove arbitrary task semantics.
 - Test setup skips the first-run tutorial by code, so the model is not tested on it
 - If the app leaves the screen, code relaunches it
 - Screen text is sent to the model provider: fake data only
 - API has no authentication; keep it bound to 127.0.0.1
-- API jobs verify exact visible-text/content-description evidence; this does not prove arbitrary task semantics.
 - Running cancellation and timeout are cooperative and take effect at the next safe checkpoint; an in-flight ADB or model call must return first
 
 ## Machine and paths
@@ -110,11 +119,11 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - `src\testpilot_ai\run_goal.py`: the Notes goal end to end
 - `src\testpilot_ai\api\app.py`: `POST /tests`, `GET /tests/{id}`
 - `src\testpilot_ai\api\job_store.py`: SQLite jobs, status transitions, and counts
-- `src\testpilot_ai\api\worker.py`: one serialized worker, recovery of interrupted jobs, cancellation, timeout, and Notes runner
+- `src\testpilot_ai\api\worker.py`: one serialized worker, recovery of interrupted jobs, cancellation, timeout, and target-APK runner
 - `src\testpilot_ai\api\dashboard.py`: local dashboard HTML, job submission, counts, and recent results
 - `src\testpilot_ai\android_check.py`, `apk_check.py`: live checks
 - `scripts\capture_fixture.py <name>`: save the current screen as a fixture
-- `tests\`: `test_screen.py`, `test_controller.py`, `test_api.py`, `test_agent.py`, `test_model.py`, `fixtures\`
+- `tests\`: screen/controller, verifier, API, worker, APK, action-loop, model, and fixture tests
 - Dependencies: fastapi, uvicorn, pydantic, python-dotenv; dev: pytest, ruff, httpx2 (versions in `uv.lock`)
 
 ## Decisions
@@ -127,7 +136,7 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Schemas are not final
 
 ## Immediate next step (Stage 5)
-Stage 4 generic APK support is complete for the tested Shopping List scenarios. Begin Stage 5 by using the recorded failure cases to prioritize observation robustness: screenshot evidence, stronger element matching, dialog handling, and alternate observation methods. Preserve the current requirement that a PASS needs fresh, observable evidence.
+Stage 4 generic APK support is complete for the tested Shopping List scenarios. The pre-baseline verifier audit fixed the confirmed draft-text and ambiguous-delete issues; app-data reset was verified. Agree and freeze the scenario matrix, provider/model, run count, zero-false-PASS criterion, regression threshold, and screenshot requirement before starting the baseline. Then use measured failures to prioritize observation robustness. A PASS still requires fresh, observable evidence.
 
 ## Working preferences
 - Several related steps per message are fine
