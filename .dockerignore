@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+.ruff_cache
+artifacts
+apks
+.env
+.env.*
+!.env.example
+tests
+docs
+scripts
+*.apk

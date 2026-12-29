@@ -1,0 +1,23 @@
+services:
+  testpilot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      ADB_SERVER_SOCKET: tcp:host.docker.internal:5037
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      TESTPILOT_DB_PATH: /app/artifacts/testpilot.sqlite3
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - testpilot-data:/app/artifacts
+      - ./apks:/apks:ro
+
+volumes:
+  testpilot-data:

@@ -8,7 +8,7 @@ Project Guide, Architecture Decisions & Claude Handoff
 
 This document captures the project idea, current decisions, recommended improvements, development workflow, quality goals, risks, and immediate next steps. It is intended both as a personal reference and as a handoff document for an AI coding assistant such as Claude. It can also serve as the basis for public GitHub documentation.
 
-Status: Stages 0–4 are complete for the verified workflows. Stage 5's verifier audit and final-screenshot capture are implemented. The initial baseline is frozen at four scenarios × three repeats on Notes and Shopping List; its live run is pending.
+Status: The local API/dashboard, generic APK workflow, verifier hardening, final-screenshot capture, CI workflow, Dockerfile, Compose configuration, and full project README are included. Local tests and lint pass. Docker build/Compose validation was not authorized, and the planned Stage 5 baseline was intentionally deferred; neither container operation nor a broad reliability result is claimed as verified.
 
 # 1. Project overview
 
@@ -105,11 +105,11 @@ The agent loop is Observe → Decide → Validate → Act → Observe → Verify
 | 5 — Improve observation and robustness     | Add screenshot evidence and, based on measured failures, visual assistance, dialog handling, stronger element matching, and alternate observation methods. | Documented failure cases improve without unacceptable regressions or cost.                                            |
 | 6 — Delivery and polish                    | Dockerize API/worker, add CI, security checks, reproducible demo, docs, configuration, and benchmark results.                                              | A new developer can set up the project and run checks/demo from clear instructions.                                   |
 
-## Immediate next step
+## Project completion
 
-Run `scripts/benchmark_generic.py` with the Notes and Shopping List APKs and `--live`. The frozen matrix uses Groq `openai/gpt-oss-20b`: each APK has a create-and-save scenario expected PASS and a no-op control expected FAIL while requiring the unique target text to be present. Any PASS on a no-op control is a false PASS. Run each scenario three times, keep all final PNGs and JSONL logs, and review the CSV before selecting the next robustness fix.
+The implementation and documentation work for this project is complete. The planned 12-run Notes/Shopping List reliability baseline was not completed because the initial Groq run reached the provider's daily request limit; the user chose not to continue the evaluation. Treat the baseline runner as optional future tooling, not as evidence that the agent meets a reliability threshold. Docker files are provided, but their build and runtime connection to host ADB remain unverified.
 
-The runner validates APK package names and hashes and can resume only when the provider/model, APKs, and expected outcomes still match. Each run resets app data and records its final screenshot beside the log; missing screenshot evidence prevents a PASS/FAIL result. These scenarios measure exact visible-text evidence, not arbitrary task semantics. The verifier excludes editable-field text, and ambiguous delete/remove goals require an explicit absence condition.
+The verifier excludes editable-field text, app data is reset before each run, and ambiguous delete/remove goals require an explicit absence condition. Exact visible-text checks remain evidence of screen state, not proof of arbitrary task semantics.
 
 # 6. Agent behavior: planning, verification, and recovery
 

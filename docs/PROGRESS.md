@@ -9,7 +9,8 @@ TestPilot AI: an agent that tests Android apps from an APK and a plain-English g
 Stage 2 (first complete local agent loop): DONE.
 Stage 3 (verification, recovery, evaluation): DONE.
 Stage 4 (API, job management, dashboard, generic APK support): DONE; verified with Privacy Friendly Shopping List through the live API and emulator.
-Stage 5 (observation robustness): verifier audit and screenshot capture are complete; the 12-run baseline matrix is frozen and ready to run.
+Stage 5 (observation robustness): verifier audit and screenshot capture are implemented; the planned 12-run baseline was intentionally deferred and is not claimed as completed.
+Stage 6 (delivery and polish): CI workflow, Dockerfile, Compose configuration, and project documentation are in place; local tests and Ruff pass. Container validation was not authorized, so Docker deployment is not runtime-verified.
 
 ## Verified by output
 Stage 0:
@@ -60,14 +61,21 @@ Stage 5 pre-baseline verifier audit:
 - Confirmed the API previously defaulted all inferred text to “present,” including destructive goals. It now infers absence only from explicit absence language and rejects ambiguous delete/remove goals; direct API callers can set `expect_text_present` explicitly. Dashboard guidance was updated.
 - Latest validation: `uv run pytest -q` passed (104 tests) and `uv run ruff check .` passed.
 
-Stage 5 screenshot evidence and baseline:
+Stage 5 screenshot evidence and evaluation:
 - Every agent run now attempts to save a fresh final PNG beside its JSONL log. The final log entry records its path; if capture fails, a would-be PASS/FAIL is changed to INCONCLUSIVE.
 - A live emulator smoke check captured a 61,570-byte PNG with a valid signature. This checked capture and transfer; it was not a task-run screenshot.
-- Frozen baseline: four scenarios, three repeats each (12 runs), all with Groq `openai/gpt-oss-20b`. Notes and Shopping List each have a create-and-save scenario expected PASS and a no-op control expected FAIL while requiring that run's unique target text to be present. A PASS on either no-op control is counted as a false PASS.
+- The proposed baseline was four scenarios, three repeats each (12 runs), all with Groq `openai/gpt-oss-20b`. Notes and Shopping List each have a create-and-save scenario expected PASS and a no-op control expected FAIL while requiring that run's unique target text to be present. A PASS on either no-op control is counted as a false PASS.
 - `scripts/benchmark_generic.py` checks the APK package names, records APK SHA-256 hashes, and writes per-run JSONL, final PNG, and resumable CSV metrics. Resume rejects changes to provider/model, APK, package, or expected outcome.
 - The first live baseline attempt was halted after its first Notes create/save case. Groq returned HTTP 429 (100/100 daily requests used); that case ended INCONCLUSIVE after 11 steps and 167.239 seconds (7,079 tokens), with a final PNG saved. This is an environment/provider-limit observation, not a task baseline result. The next case had started but was stopped before it produced a result.
 - The runner now stops on HTTP 429 and `--resume` will rerun a quota-limited row instead of counting it as a completed scenario. Use a fresh output directory for a clean baseline attempt, or resume after the provider quota resets.
 - Latest validation after screenshot capture and baseline-runner changes: `uv run pytest -q` passed (106 tests), `uv run ruff check .` passed, and Pylance reported no syntax errors in the new runner.
+- The user chose not to continue the reliability evaluation. The baseline remains incomplete by decision; no Stage 5 reliability rate is claimed.
+
+Stage 6 delivery:
+- Added a GitHub Actions workflow for locked dependency installation, pytest, and Ruff. The same local test and lint commands pass (106 tests).
+- Added Dockerfile and Compose configuration with Android SDK tools, a persistent artifacts volume, a read-only APK mount, and a host ADB server connection.
+- The user denied the Docker validation command; no build or Compose validation was performed. Do not describe the container deployment as verified.
+- README now documents setup, operation, security notes, project structure, and the intentionally deferred evaluation.
 
 ## Not verified
 - The saved note was not checked by eye or with a saved list screen
@@ -143,8 +151,8 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Stage 2 uses a plain Python loop; add LangGraph when recovery paths need it (to confirm in stage 3)
 - Schemas are not final
 
-## Immediate next step (Stage 5)
-After Groq's daily request quota resets, rerun the frozen 12-run baseline with `scripts/benchmark_generic.py --live`, using the two known APKs and the same Groq model. Use a fresh output directory to exclude the halted attempt. Review the CSV, JSONL logs, and final PNGs; report PASS, FAIL, INCONCLUSIVE, false PASS, false FAIL, steps, time, and token totals. Then use the recorded failure types to choose the next robustness change. A PASS still requires fresh, observable evidence.
+## Project status
+The implementation and documentation scope is complete. The planned Stage 5 reliability baseline was intentionally deferred, so no broad reliability claim is made. The container configuration is present but unverified. There is no remaining required code task for the agreed scope.
 
 ## Working preferences
 - Several related steps per message are fine

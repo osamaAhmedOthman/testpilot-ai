@@ -11,6 +11,7 @@ wheels/
 
 .env
 *.apk
+apks/
 artifacts/
 .pytest_cache/
 .ruff_cache/
