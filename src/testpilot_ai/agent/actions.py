@@ -22,4 +22,8 @@ class Action(BaseModel):
             raise ValueError("index is required for tap and forbidden otherwise")
         if (self.action == "type") != bool(self.text):
             raise ValueError("text is required for type and forbidden otherwise")
+        if self.text is not None and not all(" " <= char <= "~" for char in self.text):
+            raise ValueError("text must be printable ASCII")
+        if self.text is not None and "%s" in self.text:
+            raise ValueError("text cannot contain '%s'")
         return self

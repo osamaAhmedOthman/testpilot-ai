@@ -14,11 +14,19 @@ from dotenv import load_dotenv
 
 from testpilot_ai.agent.loop import run_loop
 from testpilot_ai.agent.model import GeminiModel, GroqModel, Model, ModelError
-from testpilot_ai.agent.verify import Verdict, check_note_saved
+from testpilot_ai.agent.verify import FailureCategory, Verdict, check_note_saved
 from testpilot_ai.android.controller import AdbError, AndroidController
 from testpilot_ai.android.screen import TargetError, find
 
 PACKAGE = "org.secuso.privacyfriendlynotes"
+
+
+def category_for_error(error: Exception) -> FailureCategory:
+    if isinstance(error, ModelError):
+        return "agent"
+    if isinstance(error, TargetError):
+        return "agent"
+    return "environment"
 
 
 def run(
@@ -27,7 +35,13 @@ def run(
     title: str,
     log_path: Path,
     settle: float = 1.0,
+    goal: str | None = None,
+    expect_saved: bool | None = True,
 ) -> tuple[Verdict, str]:
+    started = time.perf_counter()
+    reset_usage = getattr(model, "reset_usage", None)
+    if callable(reset_usage):
+        reset_usage()
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("a", encoding="utf-8") as file:
 
@@ -37,8 +51,21 @@ def run(
             file.write(line + "\n")
             file.flush()
 
-        goal = f"Create a text note titled {title} and save it."
-        log({"goal": goal, "model": getattr(model, "model", "fake")})
+        goal = goal or f"Create a text note titled {title} and save it."
+        log(
+            {
+                "goal": goal,
+                "model": getattr(model, "model", "fake"),
+                "expected_saved": expect_saved,
+            }
+        )
+        step_count = 0
+
+        def observe(entry: dict) -> None:
+            nonlocal step_count
+            if "step" in entry:
+                step_count = max(step_count, int(entry["step"]))
+            log(entry)
         try:
             device.reset(PACKAGE)
             device.clear_crashes()
@@ -49,12 +76,32 @@ def run(
                 device.tap(text="Skip", package=PACKAGE)
                 time.sleep(settle)
                 log({"setup": "skipped the tutorial"})
-            stopped = run_loop(device, model, goal, PACKAGE, log, settle=settle)
+            stopped = run_loop(device, model, goal, PACKAGE, observe, settle=settle)
             log({"stopped": stopped})
-            verdict, reason = check_note_saved(device, PACKAGE, title)
+            verdict, reason, category = check_note_saved(
+                device, PACKAGE, title, expect_saved
+            )
+            if stopped in ("loop", "step_limit") and verdict == "FAIL":
+                category = "agent"
         except (AdbError, ModelError, TargetError, TimeoutError) as error:
             verdict, reason = "INCONCLUSIVE", str(error)
-        log({"verdict": verdict, "reason": reason})
+            category = category_for_error(error)
+        elapsed_seconds = round(time.perf_counter() - started, 3)
+        usage = getattr(model, "usage", {})
+        log(
+            {
+                "verdict": verdict,
+                "reason": reason,
+                "category": category,
+                "steps": step_count,
+                "elapsed_seconds": elapsed_seconds,
+                "tokens": {
+                    "prompt": int(usage.get("prompt_tokens", 0) or 0),
+                    "completion": int(usage.get("completion_tokens", 0) or 0),
+                    "total": int(usage.get("total_tokens", 0) or 0),
+                },
+            }
+        )
     return verdict, reason
 
 

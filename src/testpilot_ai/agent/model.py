@@ -74,6 +74,10 @@ class GroqModel:
     def __init__(self, model: str = "openai/gpt-oss-20b") -> None:
         self.model = model
         self._api_key = _key("GROQ_API_KEY")
+        self.reset_usage()
+
+    def reset_usage(self) -> None:
+        self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def complete(self, system: str, prompt: str) -> str:
         data = _post(
@@ -96,6 +100,9 @@ class GroqModel:
                 },
             },
         )
+        usage = data.get("usage", {})
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            self.usage[key] += int(usage.get(key, 0) or 0)
         try:
             return data["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as error:
@@ -106,6 +113,10 @@ class GeminiModel:
     def __init__(self, model: str = "gemini-3.5-flash-lite") -> None:
         self.model = model
         self._api_key = _key("GEMINI_API_KEY")
+        self.reset_usage()
+
+    def reset_usage(self) -> None:
+        self.usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def complete(self, system: str, prompt: str) -> str:
         data = _post(
@@ -120,6 +131,12 @@ class GeminiModel:
                 },
             },
         )
+        usage = data.get("usageMetadata", {})
+        prompt_tokens = int(usage.get("promptTokenCount", 0) or 0)
+        completion_tokens = int(usage.get("candidatesTokenCount", 0) or 0)
+        self.usage["prompt_tokens"] += prompt_tokens
+        self.usage["completion_tokens"] += completion_tokens
+        self.usage["total_tokens"] += prompt_tokens + completion_tokens
         try:
             parts = data["candidates"][0]["content"]["parts"]
             return "".join(part.get("text", "") for part in parts)

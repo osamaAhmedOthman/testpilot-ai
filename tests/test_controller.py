@@ -84,7 +84,7 @@ def test_failed_dump_raises():
 
 def test_wait_for_times_out():
     device, _ = make()
-    with pytest.raises(TimeoutError):
+    with pytest.raises(TimeoutError, match=r"screen showed: OK"):
         device.wait_for(timeout=0, text="missing")
 
 

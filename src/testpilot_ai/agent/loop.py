@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections import Counter
 from collections.abc import Callable
 
 from pydantic import ValidationError
@@ -50,6 +51,27 @@ def describe(element: UIElement) -> dict[str, object]:
     return {k: v for k, v in fields.items() if v != "" and v is not False}
 
 
+def stable_fields(element: UIElement) -> tuple:
+    """What identifies an element across dumps. The index is left out on purpose."""
+    return (
+        element.class_name,
+        element.resource_id,
+        element.text,
+        element.content_desc,
+        element.bounds,
+        element.focused,
+        element.enabled,
+    )
+
+
+def action_key(action: Action, elements: list[UIElement]) -> tuple:
+    """Name a tap by its target, not by its index."""
+    if action.action == "tap":
+        target = next((e for e in elements if e.index == action.index), None)
+        return "tap", None if target is None else stable_fields(target)
+    return action.action, action.text
+
+
 def execute(
     device: AndroidController,
     action: Action,
@@ -79,13 +101,18 @@ def run_loop(
     package: str,
     log: Callable[[dict], None],
     max_steps: int = 12,
+    max_repeats: int = 3,
     settle: float = 1.0,
 ) -> str:
-    """Return why the loop stopped: 'done' or 'step_limit'.
+    """Return why the loop stopped: 'done', 'loop' or 'step_limit'.
+
+    'loop' means the same action was chosen on the same screen max_repeats times,
+    counted over the whole run. The last repeat is not executed.
 
     AdbError from observing and ModelError are not caught: the run cannot continue.
     """
     history: list[str] = []
+    seen: Counter[tuple] = Counter()
     for step in range(1, max_steps + 1):
         elements = visible_elements(device.dump_screen(), package)
         if not elements:
@@ -103,11 +130,15 @@ def run_loop(
             }
         )
         reply = model.complete(SYSTEM, prompt)
+        fingerprint = tuple(stable_fields(e) for e in elements)
         try:
             action = Action.model_validate_json(reply)
         except ValidationError as error:
             result = f"invalid action: {error.errors()[0]['msg']}"
             chosen: object = reply[:200]
+            key: tuple = ("invalid",)
+            seen[fingerprint, key] += 1
+            looping = seen[fingerprint, key] >= max_repeats
         else:
             chosen = action.model_dump(exclude_none=True)
             if action.action == "done":
@@ -118,10 +149,16 @@ def run_loop(
                 chosen["target"] = next(
                     (describe(e) for e in elements if e.index == action.index), None
                 )
-            try:
-                result = execute(device, action, elements)
-            except (AdbError, TargetError, ValueError) as error:
-                result = f"failed: {error}"[:300]
+            key = action_key(action, elements)
+            seen[fingerprint, key] += 1
+            looping = seen[fingerprint, key] >= max_repeats
+            if looping:
+                result = "not executed"
+            else:
+                try:
+                    result = execute(device, action, elements)
+                except (AdbError, TargetError, ValueError) as error:
+                    result = f"failed: {error}"[:300]
         log(
             {
                 "step": step,
@@ -130,6 +167,14 @@ def run_loop(
                 "result": result,
             }
         )
+        if looping:
+            log(
+                {
+                    "step": step,
+                    "result": f"loop: same screen and action {max_repeats} times",
+                }
+            )
+            return "loop"
         history.append(f"{json.dumps(chosen)} -> {result}")
         time.sleep(settle)
     return "step_limit"

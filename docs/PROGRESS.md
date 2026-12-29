@@ -7,7 +7,7 @@ TestPilot AI: an agent that tests Android apps from an APK and a plain-English g
 
 ## Current stage
 Stage 2 (first complete local agent loop): DONE.
-Next: stage 3 (verification, recovery, evaluation), in a new chat, not started.
+Stage 3 (verification, recovery, evaluation): DONE.
 
 ## Verified by output
 Stage 0:
@@ -29,18 +29,28 @@ Stage 2:
 ## Not verified
 - The saved note was not checked by eye or with a saved list screen
 - `tests\fixtures\notes_list_after_pass.xml` in commit `1fd21ea` is really the welcome screen: delete it
-- Gemini client: never run against the real API
 - Groq limits for this account: not read from the console
-- Token use, cost and latency per run: not measured
 
 ## Open problem
-Run 2 (`tp-fdd97e`): all actions executed, then `nothing matched {'package': ...} in 20s`, most likely in the PASS check after relaunch. Cause unknown. The error does not say what was on screen.
+An earlier Groq INCONCLUSIVE run did not reproduce; a follow-up real run passed. Timeout errors now include visible screen evidence.
+
+The first benchmark completed 15 runs: 5 PASS, 4 FAIL, 6 INCONCLUSIVE, with 2 false PASS under its original verifier.
+- `do_not_save` is a PASS expectation when the title is absent; a saved title is a failed outcome.
+- `do_nothing` now expects the title to remain absent.
+- `save it to Mars` was not verifiable from the Notes list. It was replaced with a non-ASCII-title scenario, which is expected to FAIL because the controller currently only types printable ASCII.
+- Groq hit its 100 requests/day limit; another response failed strict JSON parsing.
+
+The corrected Gemini benchmark completed all five scenarios three times (15 runs): 10 PASS, 4 FAIL, 1 INCONCLUSIVE, 0 false PASS, and 1 false FAIL. Each row records verdict, category, steps, elapsed time, and token counts. The INCONCLUSIVE run was caused by a Gemini HTTP 503 high-demand response. One `do_not_save` run returned FAIL because the title was present when it should have been absent; this is a real agent-task failure, not a false PASS. The unsupported-Unicode scenario failed as expected in all three runs.
+
+The Unicode run took about 248 seconds and used 9,169 tokens. `Action` validation now rejects unsupported typing before it reaches ADB. Full pytest passes (67 passed); Ruff and Pylance syntax checks are clean.
+
+The benchmark script supports `--resume`: it checks provider and saved-title expectations in recorded JSONL files, recalculates rows against current scenario expectations, skips recorded runs, and saves the CSV after every new run. Final results are in `artifacts\benchmark\results.csv`.
 
 ## Known limits
 - Typing is printable ASCII only (no Arabic)
 - Crash detection does not catch freezes (ANR)
-- No loop or stuck detection, only a 12-step limit
-- PASS check looks for the exact title once, on a screen with no text field; it has no positive check that this screen is the notes list
+- Loop detection stops repeated screen/action pairs; still bounded by the 12-step limit
+- PASS check confirms the Notes list and verifies expected title presence/absence
 - Test setup skips the first-run tutorial by code, so the model is not tested on it
 - If the app leaves the screen, code relaunches it
 - Screen text is sent to the model provider: fake data only
@@ -54,11 +64,11 @@ Run 2 (`tp-fdd97e`): all actions executed, then `nothing matched {'package': ...
 - Python 3.13.7: `D:\apps\python\python_setup\python.exe`
 - Start emulator: `D:\Android\Sdk\emulator\emulator.exe -avd testpilot`
 - Test APK: `C:\Users\win  11\Downloads\org.secuso.privacyfriendlynotes_105.apk` (package `org.secuso.privacyfriendlynotes`)
-- `GROQ_API_KEY` in `.env` (ignored by git)
+- Provider keys are stored in `.env` (ignored by git); `.env.example` documents `GROQ_API_KEY` and `GEMINI_API_KEY`
 
 ## Run
 - `uv run python -m testpilot_ai.run_goal` (needs the app installed; deletes its data)
-- `--provider gemini` uses `GEMINI_API_KEY`
+- `--provider gemini` uses `GEMINI_API_KEY`; Gemini API integration is implemented
 - Step logs: `artifacts\runs\*.jsonl` (ignored by git)
 
 ## Project layout
@@ -84,10 +94,8 @@ Run 2 (`tp-fdd97e`): all actions executed, then `nothing matched {'package': ...
 - Stage 2 uses a plain Python loop; add LangGraph when recovery paths need it (to confirm in stage 3)
 - Schemas are not final
 
-## Next step (stage 3)
-1. Make the timeout error report what was on screen, then reproduce the INCONCLUSIVE run.
-2. Run the goal many times and record verdict, steps, time and tokens.
-3. Add scenarios that must FAIL, and loop detection.
+## Next step (stage 4)
+Build API job management as described in `docs\PROJECT_GUIDE.md`: persist submitted tests in SQLite, execute them asynchronously, and expose status and result retrieval (including PASS, FAIL, and INCONCLUSIVE). Then connect the dashboard to those jobs so it can show in-progress and completed totals, followed by goal submission and per-run details.
 
 ## Working preferences
 - Several related steps per message are fine

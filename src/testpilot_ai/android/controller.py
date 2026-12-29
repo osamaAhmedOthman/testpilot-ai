@@ -115,7 +115,16 @@ class AndroidController:
             if find(screen, **criteria):
                 return screen
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"nothing matched {criteria} in {timeout}s")
+                visible = [
+                    element.text or element.content_desc or element.resource_id
+                    for element in screen
+                    if element.text or element.content_desc or element.resource_id
+                ]
+                screen_text = ", ".join(dict.fromkeys(visible)) or "<empty screen>"
+                raise TimeoutError(
+                    f"nothing matched {criteria} in {timeout}s; "
+                    f"screen showed: {screen_text}"
+                )
             time.sleep(0.5)
 
     # Actions
