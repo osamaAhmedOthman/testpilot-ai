@@ -2,13 +2,13 @@
 
 Project Guide, Architecture Decisions & Claude Handoff
 
-*Living project document • Updated 27 December 2026*
+*Living project document • Updated 29 December 2026*
 
 # How to use this document
 
 This document captures the project idea, current decisions, recommended improvements, development workflow, quality goals, risks, and immediate next steps. It is intended both as a personal reference and as a handoff document for an AI coding assistant such as Claude. It can also serve as the basis for public GitHub documentation.
 
-Status: planning is complete enough to begin validation and implementation, but no project code has been written yet. Some recommendations below are proposed direction rather than implemented facts.
+Status: Stages 0–4 are complete for the verified workflows. The live Shopping List positive API run passed with `Pilot7731` visible on the emulator, and its negative run failed because the expected text was absent. Stage 5 observation robustness is next.
 
 # 1. Project overview
 
@@ -38,13 +38,12 @@ Create an autonomous Android testing agent that executes natural-language test g
 
 | **Item**          | **Current status**                                                                               |
 |-------------------|--------------------------------------------------------------------------------------------------|
-| Planning          | Initial brief and workflow drafted; this document consolidates the review and updated direction. |
-| Implementation    | No code written yet.                                                                             |
-| Android setup     | Not yet confirmed; no ADB command or emulator workflow has been tested on the laptop.            |
-| Machine resources | RAM and OS details are not yet confirmed in the original handoff.                                |
-| Model provider    | Gemini or Groq are candidates; no final provider choice.                                         |
-| Schemas           | Initial Element/Action schema idea exists, but it is explicitly not final.                       |
-| Deployment        | Local MVP first; public hosting and cloud phones are future possibilities, not current scope.    |
+| Planning          | Initial plan implemented through Stage 4; project status is tracked in `docs/PROGRESS.md`.                       |
+| Implementation    | Python agent, Android controller, verification, benchmark, SQLite job store, worker, API, and dashboard exist. |
+| Android setup     | A Windows Android emulator and ADB workflow have been exercised with Privacy Friendly Notes and Shopping List.    |
+| Model provider    | Groq and Gemini providers are implemented; the dashboard/API supports either.                                    |
+| Schemas           | Pydantic request, action, and job schemas are implemented and may evolve with testing.                            |
+| Deployment        | Local MVP only; API should remain bound to 127.0.0.1 because it has no authentication.                           |
 
 # 3. Design principles and key decisions
 
@@ -76,7 +75,7 @@ High-level flow:
 
 2.  Job manager / worker — runs long tests in the background; tracks lifecycle, timeouts, cancellation, and persistence.
 
-3.  Test orchestrator (LangGraph) — manages goal plan, state, control flow, retries, and stop conditions.
+3.  Test orchestrator (plain Python loop today) — manages goal, observed state, allowed actions, and stop conditions. Consider LangGraph only if recovery paths become complex enough to justify it.
 
 4.  Goal planner — turns the user’s natural-language objective into explicit checkpoints and expected outcomes.
 
@@ -102,13 +101,13 @@ The agent loop is Observe → Decide → Validate → Act → Observe → Verify
 | 1 — Android automation foundation          | Thin FastAPI skeleton (POST /tests, GET /tests/{id}, no database or queue yet). Implement app install/launch/reset, screen dump and parsing, element targeting, tap, type, scroll, wait, and basic crash detection.                        | Automation works without an LLM; parser and controller have pytest coverage using saved XML and mocked ADB responses. |
 | 2 — First complete local agent loop        | Add goal input, basic plan/checkpoints, LLM action selection, validated action execution, and screen re-observation.                                       | One simple goal can run end-to-end locally.                                                                           |
 | 3 — Verification, recovery, and evaluation | Add independent outcome checks, bounded retries, loop/stuck detection, failure categories, report generation, and a small benchmark.                       | Agent distinguishes pass/fail cases and results can be measured reproducibly.                                         |
-| 4 — API and job management                 | Grow the stage 1 API: background worker, SQLite persistence, status, result retrieval, timeout and cancellation.                    | A test can be submitted and checked asynchronously through the API.                                                   |
+| 4 — API, job management, and generic APKs  | Add the background worker, SQLite persistence, dashboard, status, result retrieval, timeout/cancellation, and per-APK evidence checks. | A non-Notes APK gets a positive PASS and negative FAIL through the API, with the positive evidence confirmed on the emulator. |
 | 5 — Improve observation and robustness     | Add screenshot evidence and, based on measured failures, visual assistance, dialog handling, stronger element matching, and alternate observation methods. | Documented failure cases improve without unacceptable regressions or cost.                                            |
 | 6 — Delivery and polish                    | Dockerize API/worker, add CI, security checks, reproducible demo, docs, configuration, and benchmark results.                                              | A new developer can set up the project and run checks/demo from clear instructions.                                   |
 
 ## Immediate next step
 
-Start with a thin FastAPI skeleton only; do not build the full API or final schemas yet. First validate Android Studio, emulator, ADB, APK installation, screen XML dumping, and a simple Python-driven interaction. Then create the smallest tested Android controller and screen parser.
+Stage 4 is now verified beyond Notes with Privacy Friendly Shopping List. The positive `Pilot7731` API run passed and the text was confirmed on the emulator; a negative run on the same APK ended in FAIL because the list was not created. The dashboard infers the APK package and expected text from the path and goal, while direct API requests can specify the expected text explicitly. The UIAutomator idle-timeout fallback also returned a fresh screen hierarchy on the emulator. Stage 5 can begin; prioritize its observation improvements using the recorded failures, and remember that exact visible-text checks do not prove arbitrary task semantics.
 
 # 6. Agent behavior: planning, verification, and recovery
 
@@ -140,7 +139,7 @@ A model saying “done” is not evidence. Verification should use observable st
 |------------------------|------------------------------------------------------------------------------------------------------------------|
 | Python                 | Primary language; keep.                                                                                          |
 | FastAPI                | API layer for asynchronous test submission and status/result retrieval.                                          |
-| LangGraph              | Useful for explicit agent state, conditional transitions, checkpoints, and recovery. Keep orchestration focused. |
+| LangGraph              | Not currently used; retain the plain Python loop unless measured recovery complexity warrants a graph.           |
 | LangChain              | Optional convenience layer; do not make every component dependent on it.                                         |
 | Pydantic               | Typed contracts and validation for requests, state, actions, and reports as needs become clear.                  |
 | pytest                 | Unit, parser, controller, integration, and regression tests.                                                     |

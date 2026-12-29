@@ -1,4 +1,5 @@
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,9 @@ def node(
 class FakeApp:
     """Mocked adb for a tiny app: a list with 'Add', and an editor with 'Save'."""
 
-    def __init__(self):
+    def __init__(self, package=PACKAGE, generic_text=None):
+        self.package = package
+        self.generic_text = generic_text
         self.page, self.draft, self.saved = "list", "", []
         self.taps = 0
 
@@ -43,28 +46,39 @@ class FakeApp:
             return "UI hierchary dumped to: x"
         if "cat" in command:
             if self.page == "welcome":
-                nodes = node("Skip")
+                nodes = (
+                    node("Welcome", cls="android.widget.TextView", package=self.package)
+                    + node("Skip", package=self.package)
+                    + node("Next", package=self.package)
+                )
             elif self.page == "launcher":
                 nodes = node("Chrome", package="com.android.launcher")
             elif self.page == "list":
-                nodes = (
-                    node("Notes")
-                    + node(
-                        cls="androidx.recyclerview.widget.RecyclerView",
-                        resource_id=f"{PACKAGE}:id/recycler_view",
-                    )
-                    + "".join(
-                        node(
-                            title,
-                            top=200,
-                            resource_id=f"{PACKAGE}:id/text_view_title",
+                if self.generic_text is not None:
+                    nodes = node(self.generic_text, package=self.package)
+                else:
+                    nodes = (
+                        node("Notes", package=self.package)
+                        + node(
+                            cls="androidx.recyclerview.widget.RecyclerView",
+                            resource_id=f"{self.package}:id/recycler_view",
+                            package=self.package,
                         )
-                        for title in self.saved
+                        + "".join(
+                            node(
+                                title,
+                                top=200,
+                                resource_id=f"{self.package}:id/text_view_title",
+                                package=self.package,
+                            )
+                            for title in self.saved
+                        )
                     )
-                )
             else:
                 field = "android.widget.EditText"
-                nodes = node(self.draft, field, focused="true") + node("Save", top=200)
+                nodes = node(
+                    self.draft, field, focused="true", package=self.package
+                ) + node("Save", top=200, package=self.package)
             return f"<hierarchy>{nodes}</hierarchy>"
         if "tap" in command:
             self.taps += 1
@@ -83,7 +97,7 @@ class FakeApp:
         elif "text" in command:
             self.draft = command[-1].strip("'")
         elif "resolve-activity" in command:
-            return f"{PACKAGE}/.Main"
+            return f"{self.package}/.Main"
         elif "force-stop" in command:
             self.page = "list"
         elif "clear" in command:
@@ -140,6 +154,44 @@ def test_saved_note_passes(tmp_path):
         "completion": 0,
         "total": 0,
     }
+
+
+@pytest.mark.parametrize(
+    ("expected_text", "expect_present", "expected_verdict"),
+    [
+        ("Task saved", True, "PASS"),
+        ("Task missing", True, "FAIL"),
+        ("Task saved", False, "FAIL"),
+        ("Draft", False, "PASS"),
+    ],
+)
+def test_generic_app_uses_explicit_text_evidence(
+    tmp_path, expected_text, expect_present, expected_verdict
+):
+    package = "com.example.tasks"
+    app = FakeApp(package=package, generic_text="Task saved")
+    path = tmp_path / "generic-run.jsonl"
+
+    verdict, reason = run(
+        AndroidController(runner=app),
+        FakeModel({"action": "done"}),
+        expected_text,
+        path,
+        settle=0,
+        goal="Save a task and return to its list.",
+        expected_text=expected_text,
+        expect_text_present=expect_present,
+        package=package,
+    )
+
+    assert verdict == expected_verdict
+    if expected_verdict == "PASS":
+        assert "target app screen confirmed" in reason
+    else:
+        assert "expected exact text" in reason
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    assert entries[0]["package"] == package
+    assert entries[-1]["verdict"] == expected_verdict
 
 
 def test_pass_check_requires_notes_list_and_exact_title(monkeypatch):
@@ -289,6 +341,30 @@ def test_non_ascii_type_action_is_rejected_before_device_input():
     assert all(entry.get("result", "").startswith("invalid") for entry in log[:-1])
 
 
+def test_type_action_accepts_the_focused_field_index():
+    stopped, app, log = drive(
+        {"action": "tap", "index": 0},
+        {"action": "type", "index": 0, "text": TITLE},
+        {"action": "tap", "index": 1},
+        {"action": "done"},
+    )
+
+    assert stopped == "done"
+    assert app.saved == [TITLE]
+    assert log[1]["result"] == "executed"
+
+
+def test_type_action_rejects_an_index_that_is_not_a_focused_text_field():
+    stopped, app, log = drive(
+        {"action": "tap", "index": 0},
+        *[{"action": "type", "index": 1, "text": TITLE}] * 3,
+    )
+
+    assert stopped == "loop"
+    assert app.draft == ""
+    assert log[1]["result"].startswith("refused: index")
+
+
 def test_normal_run_is_not_a_loop():
     stopped, app, _ = drive(*CREATE)
     assert stopped == "done"
@@ -365,3 +441,52 @@ def test_tutorial_is_skipped_before_the_model_starts(tmp_path):
     )
     assert verdict == "PASS"
     assert "skipped the tutorial" in path.read_text()
+
+
+def test_generic_first_run_tutorial_is_skipped_before_the_model_starts(tmp_path):
+    package = "com.example.tasks"
+    app = FakeApp(package=package, generic_text="Task saved")
+    app.page = "welcome"
+    path = tmp_path / "generic-tutorial.jsonl"
+
+    verdict, _ = run(
+        AndroidController(runner=app),
+        FakeModel({"action": "done"}),
+        "Task saved",
+        path,
+        settle=0,
+        goal='Create a task named "Task saved".',
+        expected_text="Task saved",
+        package=package,
+    )
+
+    assert verdict == "PASS"
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    assert {"setup": "skipped the tutorial"} in entries
+    assert entries[2]["step"] == 1
+    assert entries[2]["action"] == {"action": "done"}
+
+
+def test_cancellation_during_model_call_stops_before_action(tmp_path):
+    app = FakeApp()
+    cancel_event = threading.Event()
+    path = tmp_path / "cancelled.jsonl"
+
+    class CancellingModel(FakeModel):
+        def complete(self, system, prompt):
+            cancel_event.set()
+            return json.dumps({"action": "tap", "index": 0})
+
+    verdict, reason = run(
+        AndroidController(runner=app),
+        CancellingModel(),
+        TITLE,
+        path,
+        settle=0,
+        cancel_event=cancel_event,
+    )
+
+    assert verdict == "INCONCLUSIVE"
+    assert reason == "run cancelled before verification"
+    assert app.taps == 0
+    assert json.loads(path.read_text().splitlines()[-1])["category"] == "inconclusive"

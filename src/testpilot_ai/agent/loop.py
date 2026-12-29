@@ -1,6 +1,7 @@
 """Observe, decide, validate, act. The loop never decides PASS or FAIL."""
 
 import json
+import threading
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -15,7 +16,7 @@ from testpilot_ai.android.screen import TargetError, UIElement
 SYSTEM = """You operate an Android app to reach the user's goal.
 Reply with exactly one action as JSON.
 - tap: give the index of an element in the screen list
-- type: give text; it goes into the focused field, so tap the field first
+- type: give text and optionally the index of a focused EditText; tap the field first
 - scroll_down, scroll_up
 - back: go to the previous screen; on the first screen it closes the app
 - done: the goal is complete
@@ -84,7 +85,21 @@ def execute(
             return f"refused: no element with index {action.index}"
         device.tap_element(target)
     elif action.action == "type":
-        if not any(e.focused and e.class_name.endswith("EditText") for e in elements):
+        if action.index is not None:
+            target = next((e for e in elements if e.index == action.index), None)
+            if (
+                target is None
+                or not target.class_name.endswith("EditText")
+                or not target.focused
+                or not target.enabled
+            ):
+                return (
+                    f"refused: index {action.index} is not a focused, "
+                    "enabled text field"
+                )
+        elif not any(
+            e.focused and e.class_name.endswith("EditText") for e in elements
+        ):
             return "refused: no focused text field in the app, tap one first"
         device.type_text(action.text)
     elif action.action == "back":
@@ -103,6 +118,7 @@ def run_loop(
     max_steps: int = 12,
     max_repeats: int = 3,
     settle: float = 1.0,
+    cancel_event: threading.Event | None = None,
 ) -> str:
     """Return why the loop stopped: 'done', 'loop' or 'step_limit'.
 
@@ -114,7 +130,13 @@ def run_loop(
     history: list[str] = []
     seen: Counter[tuple] = Counter()
     for step in range(1, max_steps + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            log({"step": step, "result": "cancelled"})
+            return "cancelled"
         elements = visible_elements(device.dump_screen(), package)
+        if cancel_event is not None and cancel_event.is_set():
+            log({"step": step, "result": "cancelled after observation"})
+            return "cancelled"
         if not elements:
             # Code, not the model, brings the app under test back.
             device.launch(package)
@@ -130,6 +152,9 @@ def run_loop(
             }
         )
         reply = model.complete(SYSTEM, prompt)
+        if cancel_event is not None and cancel_event.is_set():
+            log({"step": step, "result": "cancelled before action"})
+            return "cancelled"
         fingerprint = tuple(stable_fields(e) for e in elements)
         try:
             action = Action.model_validate_json(reply)

@@ -9,6 +9,8 @@ from pathlib import Path
 
 from testpilot_ai.android.screen import UIElement, find, find_one, parse_screen
 
+from .uiautomator_dump import UiAutomatorDumpError, dump_without_idle_wait
+
 DEVICE_DUMP = "/sdcard/testpilot_dump.xml"
 _PACKAGE = re.compile(r"[A-Za-z]\w*(\.[A-Za-z]\w*)+", re.ASCII)
 
@@ -40,6 +42,10 @@ def _check_package(package: str) -> str:
     if not _PACKAGE.fullmatch(package):
         raise ValueError(f"invalid package name: {package!r}")
     return package
+
+
+def validate_package_name(package: str) -> str:
+    return _check_package(package)
 
 
 class AndroidController:
@@ -104,6 +110,13 @@ class AndroidController:
             output = self._adb("shell", "uiautomator", "dump", DEVICE_DUMP)
             if "dumped to" in output:
                 return parse_screen(self._adb("exec-out", "cat", DEVICE_DUMP))
+            if "could not get idle state" in output.casefold():
+                try:
+                    return parse_screen(dump_without_idle_wait(self._adb))
+                except UiAutomatorDumpError as error:
+                    raise AdbError(
+                        f"UIAutomator idle-timeout fallback failed: {error}"
+                    ) from error
             time.sleep(1)
         raise AdbError(f"UI dump failed: {output.strip()}")
 

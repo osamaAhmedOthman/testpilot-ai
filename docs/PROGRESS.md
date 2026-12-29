@@ -8,6 +8,7 @@ TestPilot AI: an agent that tests Android apps from an APK and a plain-English g
 ## Current stage
 Stage 2 (first complete local agent loop): DONE.
 Stage 3 (verification, recovery, evaluation): DONE.
+Stage 4 (API, job management, dashboard, generic APK support): DONE; verified with Privacy Friendly Shopping List through the live API and emulator.
 
 ## Verified by output
 Stage 0:
@@ -26,6 +27,31 @@ Stage 2:
   - before the tutorial fix: 1 run, FAIL (correct, no note was made)
   - after the fix: 3 runs, 2 PASS (6 steps each), 1 INCONCLUSIVE
 
+Stage 4, Notes workflow:
+- Historical live API submission returned HTTP 202; the serialized worker completed a Notes goal with PASS.
+- Verification found the expected title exactly once on the Notes list: 10 steps, 83.527 seconds, 6,429 tokens.
+- Dashboard/API status polling returned HTTP 200. SQLite persistence, worker serialization, restart recovery, cancellation, and timeout are covered by fake-runner tests.
+
+Generic APK support (current work):
+- Direct API requests may supply a package and evidence string; the dashboard now accepts only the APK path and goal and infers those details.
+- The worker installs and launches that package; the API verifier checks the requested evidence on its screen rather than the Notes list.
+- Focused fake-model/mocked-ADB and API/store tests pass; Ruff is clean for changed Python files.
+- The existing SQLite job was preserved by migration and still records its Notes package, expected text, and PASS verdict.
+- The first live Shopping List API run (`a323ba33-5313-40bc-a62e-5220136384d2`) tapped the first-run `SKIP` control, then ended INCONCLUSIVE after `UI dump failed: ERROR: could not get idle state.` It took one step and did not verify list creation.
+- A second live run using Groq (`83193829-6a52-4bc1-9066-5e167926f0dd`) spent five steps on the onboarding tutorial, then ended INCONCLUSIVE with the same UIAutomator idle-state error (60.825s, 4,560 tokens). It did not verify list creation.
+- After adding deterministic tutorial skipping, run `55767e91-4e21-40af-bab2-3c6b6f2933b9` skipped onboarding but ended INCONCLUSIVE before the first agent step (47.068s, 0 tokens) with the same UIAutomator error.
+- The Notes PASS (`79f09217-d9f3-4398-a252-86002cf77878`) is an earlier historical job; it is not evidence for the Shopping List APK.
+- The dashboard now accepts only an APK path and a goal. Package name is read from the APK, and exact evidence is inferred from a goal phrase such as `named Pilot7731`; goals without an inferable evidence string are rejected rather than guessed.
+- The dashboard separates the latest run from collapsed earlier runs so an old Notes PASS is not presented as the result of a new APK test.
+- New dashboard jobs now default to Groq; direct API requests can still choose Gemini.
+- Recognized first-run tutorials with a visible Skip and Next control are skipped before the model starts.
+- A live controller check confirmed the idle-timeout fallback returns a fresh Shopping List hierarchy (17 nodes, including `You don't have any shopping lists` and `Shopping List`).
+- The first post-fallback positive attempt (`3a853a2c-c66b-4c93-9c51-e93582bdd295`) ended FAIL because the model emitted a `type` action with an element index that the action schema rejected; the mismatch was fixed before the verified reruns.
+- The action contract now permits an optional index for `type` only when it identifies a focused, enabled `EditText`; unrelated indices are refused.
+- Positive live API run (`29fad8d9-a4f0-43c5-9a2a-607b96ea84b7`): PASS; `Pilot7731` was visible on the emulator after the run (7 steps, 80.382s, 5,113 tokens).
+- Negative live API run (`70814ebd-0d53-462b-bd8e-5e4c27cb27dc`): FAIL as expected; the agent did not create the list, and fresh emulator observation showed only `You don't have any shopping lists` and `Shopping List` (5 steps, 83.760s, 1,387 tokens).
+- Latest validation: `uv run pytest -q` passed (98 tests) and `uv run ruff check .` passed.
+
 ## Not verified
 - The saved note was not checked by eye or with a saved list screen
 - `tests\fixtures\notes_list_after_pass.xml` in commit `1fd21ea` is really the welcome screen: delete it
@@ -42,7 +68,7 @@ The first benchmark completed 15 runs: 5 PASS, 4 FAIL, 6 INCONCLUSIVE, with 2 fa
 
 The corrected Gemini benchmark completed all five scenarios three times (15 runs): 10 PASS, 4 FAIL, 1 INCONCLUSIVE, 0 false PASS, and 1 false FAIL. Each row records verdict, category, steps, elapsed time, and token counts. The INCONCLUSIVE run was caused by a Gemini HTTP 503 high-demand response. One `do_not_save` run returned FAIL because the title was present when it should have been absent; this is a real agent-task failure, not a false PASS. The unsupported-Unicode scenario failed as expected in all three runs.
 
-The Unicode run took about 248 seconds and used 9,169 tokens. `Action` validation now rejects unsupported typing before it reaches ADB. Full pytest passes (67 passed); Ruff and Pylance syntax checks are clean.
+The Unicode run took about 248 seconds and used 9,169 tokens. `Action` validation now rejects unsupported typing before it reaches ADB. Full pytest passes (78 passed); Ruff and Pylance diagnostics are clean.
 
 The benchmark script supports `--resume`: it checks provider and saved-title expectations in recorded JSONL files, recalculates rows against current scenario expectations, skips recorded runs, and saves the CSV after every new run. Final results are in `artifacts\benchmark\results.csv`.
 
@@ -50,11 +76,13 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Typing is printable ASCII only (no Arabic)
 - Crash detection does not catch freezes (ANR)
 - Loop detection stops repeated screen/action pairs; still bounded by the 12-step limit
-- PASS check confirms the Notes list and verifies expected title presence/absence
+- The CLI PASS check confirms the Notes list and expected title. API jobs require exact visible-text/content-description evidence (inferred from the goal in the dashboard); this does not prove arbitrary task semantics.
 - Test setup skips the first-run tutorial by code, so the model is not tested on it
 - If the app leaves the screen, code relaunches it
 - Screen text is sent to the model provider: fake data only
-- API only records requests (in memory, no authentication), not connected to the agent; keep on 127.0.0.1
+- API has no authentication; keep it bound to 127.0.0.1
+- API jobs verify exact visible-text/content-description evidence; this does not prove arbitrary task semantics.
+- Running cancellation and timeout are cooperative and take effect at the next safe checkpoint; an in-flight ADB or model call must return first
 
 ## Machine and paths
 - Windows 11 Pro 26H2, 16 GB RAM, i7-9850H, PowerShell 5.1
@@ -69,6 +97,7 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 ## Run
 - `uv run python -m testpilot_ai.run_goal` (needs the app installed; deletes its data)
 - `--provider gemini` uses `GEMINI_API_KEY`; Gemini API integration is implemented
+- `uv run uvicorn testpilot_ai.api.app:app --host 127.0.0.1 --port 8000 --workers 1` starts the local API/dashboard at `http://127.0.0.1:8000/`
 - Step logs: `artifacts\runs\*.jsonl` (ignored by git)
 
 ## Project layout
@@ -80,6 +109,9 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - `src\testpilot_ai\agent\verify.py`: PASS / FAIL / INCONCLUSIVE from the device
 - `src\testpilot_ai\run_goal.py`: the Notes goal end to end
 - `src\testpilot_ai\api\app.py`: `POST /tests`, `GET /tests/{id}`
+- `src\testpilot_ai\api\job_store.py`: SQLite jobs, status transitions, and counts
+- `src\testpilot_ai\api\worker.py`: one serialized worker, recovery of interrupted jobs, cancellation, timeout, and Notes runner
+- `src\testpilot_ai\api\dashboard.py`: local dashboard HTML, job submission, counts, and recent results
 - `src\testpilot_ai\android_check.py`, `apk_check.py`: live checks
 - `scripts\capture_fixture.py <name>`: save the current screen as a fixture
 - `tests\`: `test_screen.py`, `test_controller.py`, `test_api.py`, `test_agent.py`, `test_model.py`, `fixtures\`
@@ -94,8 +126,8 @@ The benchmark script supports `--resume`: it checks provider and saved-title exp
 - Stage 2 uses a plain Python loop; add LangGraph when recovery paths need it (to confirm in stage 3)
 - Schemas are not final
 
-## Next step (stage 4)
-Build API job management as described in `docs\PROJECT_GUIDE.md`: persist submitted tests in SQLite, execute them asynchronously, and expose status and result retrieval (including PASS, FAIL, and INCONCLUSIVE). Then connect the dashboard to those jobs so it can show in-progress and completed totals, followed by goal submission and per-run details.
+## Immediate next step (Stage 5)
+Stage 4 generic APK support is complete for the tested Shopping List scenarios. Begin Stage 5 by using the recorded failure cases to prioritize observation robustness: screenshot evidence, stronger element matching, dialog handling, and alternate observation methods. Preserve the current requirement that a PASS needs fresh, observable evidence.
 
 ## Working preferences
 - Several related steps per message are fine

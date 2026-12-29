@@ -55,3 +55,44 @@ def check_note_saved(
         ), "app"
     expected = 1 if expect_saved else 0
     return "PASS", f"notes list confirmed; title found {expected} times", "app"
+
+
+def check_text_evidence(
+    device: AndroidController,
+    package: str,
+    expected_text: str,
+    expect_present: bool = True,
+) -> tuple[Verdict, str, FailureCategory]:
+    """Verify user-specified exact text on the relaunched app screen."""
+    if device.crashed(package):
+        return "FAIL", "the app crashed", "app"
+    device.stop(package)
+    device.launch(package)
+    screen = device.wait_for(package=package, timeout=20)
+    if device.crashed(package):
+        return "FAIL", "the app crashed on restart", "app"
+
+    app = [element for element in screen if element.package == package]
+    if not app:
+        return "INCONCLUSIVE", "no target-app UI was observed", "inconclusive"
+    visible_text = {
+        value
+        for element in app
+        for value in (element.text, element.content_desc)
+        if value
+    }
+    found = expected_text in visible_text
+    if found != expect_present:
+        observed = "present" if found else "absent"
+        expected = "present" if expect_present else "absent"
+        return (
+            "FAIL",
+            f"expected exact text {expected_text!r} to be {expected}; it was {observed}",
+            "app",
+        )
+    state = "present" if expect_present else "absent"
+    return (
+        "PASS",
+        f"target app screen confirmed; exact text {expected_text!r} is {state}",
+        "app",
+    )

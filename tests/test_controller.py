@@ -1,5 +1,6 @@
 import pytest
 
+import testpilot_ai.android.controller as controller_module
 from testpilot_ai.android.controller import AdbError, AndroidController
 
 SCREEN = (
@@ -75,11 +76,27 @@ def test_install_and_reset_failures_raise(tmp_path):
         device.reset("com.a.b")
 
 
-def test_failed_dump_raises():
+def test_failed_dump_raises(monkeypatch):
     device, adb = make(uiautomator="ERROR: could not get idle state.")
+
+    def fail(_adb):
+        raise controller_module.UiAutomatorDumpError("runner did not pass")
+
+    monkeypatch.setattr(controller_module, "dump_without_idle_wait", fail)
     with pytest.raises(AdbError):
         device.dump_screen(attempts=1)
     assert not any("cat" in call for call in adb.calls)
+
+
+def test_idle_state_failure_uses_fresh_instrumented_dump(monkeypatch):
+    device, _ = make(uiautomator="ERROR: could not get idle state.")
+    monkeypatch.setattr(
+        controller_module, "dump_without_idle_wait", lambda _adb: SCREEN
+    )
+
+    screen = device.dump_screen(attempts=1)
+
+    assert screen[0].text == "OK"
 
 
 def test_wait_for_times_out():
